@@ -2,6 +2,7 @@ import { useState } from "react";
 import { computeNegativeTags, applyNegativeTags } from "./tagFilter";
 
 const CART_ICON = "https://cdn-icons-png.flaticon.com/512/8865/8865579.png";
+const AI_ICON = "/Ai icon.png";
 
 export default function App() {
   const [prompt, setPrompt] = useState("");
@@ -12,6 +13,11 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false);
   const [dismissed, setDismissed] = useState(new Set());
   const [dismissedProducts, setDismissedProducts] = useState([]);
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestError, setSuggestError] = useState("");
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(new Set());
+  const [activeView, setActiveView] = useState("search"); // "search" | "suggestions"
 
   function addToCart(product) {
     if (!cart.find((p) => p._id === product._id)) {
@@ -37,6 +43,8 @@ export default function App() {
     setResults(null);
     setDismissed(new Set());
     setDismissedProducts([]);
+    setSuggestions([]);
+    setActiveView("search");
 
     try {
       const res = await fetch("/api/search", {
@@ -55,6 +63,30 @@ export default function App() {
     }
   }
 
+  async function handleSuggest() {
+    if (cart.length === 0) return;
+    setSuggestLoading(true);
+    setSuggestError("");
+    setSuggestions([]);
+    setDismissedSuggestions(new Set());
+    try {
+      const res = await fetch("/api/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cart }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Server error");
+      setSuggestions(data.suggestions || []);
+      setActiveView("suggestions");
+    } catch (err) {
+      setSuggestError(err.message);
+      setActiveView("suggestions");
+    } finally {
+      setSuggestLoading(false);
+    }
+  }
+
   async function handleRefine() {
     const refinedTags = applyNegativeTags(results.tags, negativeTags);
     if (Object.keys(refinedTags).length === 0) return;
@@ -66,7 +98,7 @@ export default function App() {
       const res = await fetch("/api/search/refine", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tags: refinedTags }),
+        body: JSON.stringify({ tags: refinedTags, excludeTags: negativeTags }),
       });
 
       const data = await res.json();
@@ -148,7 +180,19 @@ export default function App() {
         </button>
       </form>
 
-      {hasNegativeTags && (
+      <div className="suggest-btn-wrap">
+        <button
+          className="suggest-btn"
+          onClick={handleSuggest}
+          disabled={suggestLoading || cart.length === 0}
+          title={cart.length === 0 ? "Add items to your cart first" : "Find products similar to your cart"}
+        >
+          <img src={AI_ICON} alt="" className="suggest-icon" />
+          {suggestLoading ? "Finding suggestions…" : "Suggest more"}
+        </button>
+      </div>
+
+      {activeView === "search" && hasNegativeTags && (
         <div className="refine-bar">
           <span className="refine-hint">
             Removing from results: <strong>{negativeTagPreview}</strong>
@@ -161,7 +205,7 @@ export default function App() {
 
       {error && <p className="error">{error}</p>}
 
-      {results && (
+      {activeView === "search" && results && (
         <>
           <div className="tags-bar">
             {Object.entries(results.tags).map(([field, values]) => (
@@ -192,6 +236,31 @@ export default function App() {
                 />
               ))}
             </div>
+          )}
+        </>
+      )}
+
+      {activeView === "suggestions" && (
+        <>
+          {suggestError && <p className="error">{suggestError}</p>}
+          {suggestions.length > 0 && (
+            <>
+              <h2 className="suggest-heading">Suggested for You</h2>
+              <p className="suggest-subtext">Based on items in your cart — same category, similar style</p>
+              <div className="product-grid">
+                {suggestions
+                  .filter((p) => !dismissedSuggestions.has(p._id))
+                  .map((product) => (
+                    <ProductCard
+                      key={product._id}
+                      product={product}
+                      inCart={!!cart.find((p) => p._id === product._id)}
+                      onAddToCart={() => addToCart(product)}
+                      onDismiss={() => setDismissedSuggestions((prev) => new Set([...prev, product._id]))}
+                    />
+                  ))}
+              </div>
+            </>
           )}
         </>
       )}

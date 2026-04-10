@@ -52,6 +52,8 @@ async function fetchUserPreferences() {
 // ---------------------------------------------------------------------------
 // Spawn Python script and collect JSON output
 // ---------------------------------------------------------------------------
+const PYTHON_TIMEOUT_MS = 30_000; // 30 s – enough for one Groq call
+
 function extractTagsFromPython(prompt, preferences) {
   return new Promise((resolve, reject) => {
     const args = [PYTHON_SCRIPT, prompt];
@@ -62,10 +64,17 @@ function extractTagsFromPython(prompt, preferences) {
     let stdout = "";
     let stderr = "";
 
+    // Kill the child and reject if Groq takes too long
+    const timer = setTimeout(() => {
+      py.kill();
+      reject(new Error("Tag extraction timed out after 30 s"));
+    }, PYTHON_TIMEOUT_MS);
+
     py.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
     py.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
 
     py.on("close", (code) => {
+      clearTimeout(timer);
       if (code !== 0) {
         return reject(new Error(`Python exited ${code}: ${stderr}`));
       }
@@ -91,14 +100,93 @@ const FIELD_WEIGHTS = {
   "attributes.color_palette":   1.5,
   "attributes.dominant_colors": 1.5,
   "attributes.mood_feel":       1.3,
-  "attributes.aesthetic_style": 1.3,  
+  "attributes.aesthetic_style": 1.3,
 };
 
-async function fetchScoredProducts(tags) {
+// ---------------------------------------------------------------------------
+// Content-based filtering helpers (cosine similarity + MMR diversity)
+// ---------------------------------------------------------------------------
+
+// Resolve a dot-path field from a product, supporting both flat and nested storage
+function resolveField(product, field) {
+  if (product[field] !== undefined) return product[field];
+  return field.split(".").reduce((o, k) => (o == null ? undefined : o[k]), product);
+}
+
+// Build a per-field vocabulary (sorted unique values) from a product list
+function buildVocabulary(products) {
+  const vocab = {};
+  for (const field of Object.keys(FIELD_WEIGHTS)) {
+    const values = new Set();
+    for (const p of products) {
+      const val = resolveField(p, field);
+      if (Array.isArray(val)) val.forEach(v => v != null && values.add(String(v)));
+      else if (val != null) values.add(String(val));
+    }
+    vocab[field] = Array.from(values).sort();
+  }
+  return vocab;
+}
+
+// Convert a product to a weighted one-hot vector
+function productToVector(product, vocab) {
+  const parts = [];
+  for (const [field, weight] of Object.entries(FIELD_WEIGHTS)) {
+    const terms = vocab[field];
+    if (!terms || terms.length === 0) continue;
+    const vec = new Array(terms.length).fill(0);
+    const val = resolveField(product, field);
+    if (Array.isArray(val)) {
+      val.forEach(v => { const i = terms.indexOf(String(v)); if (i >= 0) vec[i] = 1; });
+    } else if (val != null) {
+      const i = terms.indexOf(String(val));
+      if (i >= 0) vec[i] = 1;
+    }
+    parts.push(...vec.map(v => v * weight));
+  }
+  return parts;
+}
+
+function cosineSimilarity(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+  return (na === 0 || nb === 0) ? 0 : dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+// MMR-style selection: lambda=0.7 balances relevance vs. intra-result diversity
+function selectWithDiversity(scored, n, lambda = 0.7) {
+  const selected = [];
+  const pool = [...scored];
+  while (selected.length < n && pool.length > 0) {
+    let bestIdx = 0, bestScore = -Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      let maxSim = 0;
+      for (const s of selected) maxSim = Math.max(maxSim, cosineSimilarity(pool[i].vec, s.vec));
+      const score = lambda * pool[i].sim - (1 - lambda) * maxSim;
+      if (score > bestScore) { bestScore = score; bestIdx = i; }
+    }
+    selected.push(pool[bestIdx]);
+    pool.splice(bestIdx, 1);
+  }
+  return selected;
+}
+
+async function fetchScoredProducts(tags, excludeTags = {}) {
   const orConditions = Object.entries(tags).map(([field, values]) => ({
     [field]: { $in: values },
   }));
-  const query = { $or: orConditions };
+
+  // For each negative tag field, explicitly exclude products that carry those values.
+  // This is what actually prevents "Modern" sofas from sneaking back in through
+  // other $or conditions (e.g. category_id: living-room).
+  const excludeConditions = Object.entries(excludeTags).map(([field, values]) => ({
+    [field]: { $nin: values },
+  }));
+
+  const query =
+    excludeConditions.length > 0
+      ? { $and: [{ $or: orConditions }, ...excludeConditions] }
+      : { $or: orConditions };
 
   const raw = await db.collection(COLLECTION).find(query).toArray();
 
@@ -138,11 +226,11 @@ async function fetchScoredProducts(tags) {
 // Response: { tags, query, products }
 // ---------------------------------------------------------------------------
 app.post("/api/search", async (req, res) => {
-  const { prompt } = req.body;
-  if (!prompt || !prompt.trim()) {
-    return res.status(400).json({ error: "prompt is required" });
-  }
   try {
+    const { prompt } = req.body ?? {};
+    if (!prompt || !prompt.trim()) {
+      return res.status(400).json({ error: "prompt is required" });
+    }
     const preferences = await fetchUserPreferences();
     const tags = await extractTagsFromPython(prompt.trim(), preferences);
     if (Object.keys(tags).length === 0) {
@@ -163,17 +251,78 @@ app.post("/api/search", async (req, res) => {
 // Response: { tags, query, products }
 // ---------------------------------------------------------------------------
 app.post("/api/search/refine", async (req, res) => {
-  const { tags } = req.body;
-  if (!tags || Object.keys(tags).length === 0) {
-    return res.status(400).json({ error: "tags are required" });
-  }
   try {
-    const { products, query } = await fetchScoredProducts(tags);
+    const { tags, excludeTags = {} } = req.body ?? {};
+    if (!tags || Object.keys(tags).length === 0) {
+      return res.status(400).json({ error: "tags are required" });
+    }
+    const { products, query } = await fetchScoredProducts(tags, excludeTags);
     res.json({ tags, query, products });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
   }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/suggest
+// Body: { "cart": [product objects] }
+// Uses weighted cosine similarity + MMR diversity to find products similar to
+// cart items. Results strictly belong to the same categories as cart items.
+// Response: { suggestions: [product objects] }
+// ---------------------------------------------------------------------------
+app.post("/api/suggest", async (req, res) => {
+  try {
+    const { cart } = req.body ?? {};
+    if (!cart || cart.length === 0) return res.json({ suggestions: [] });
+
+    // Collect all categories present in the cart (strict same-category rule)
+    const cartCategories = [...new Set(
+      cart.map(p => resolveField(p, "category_id")).filter(Boolean)
+    )];
+    if (cartCategories.length === 0) return res.json({ suggestions: [] });
+
+    const cartIds = new Set(cart.map(p => String(p._id)));
+
+    // Fetch only products in the same categories, excluding cart items
+    const candidates = await db.collection(COLLECTION)
+      .find({ category_id: { $in: cartCategories } })
+      .toArray();
+
+    const filtered = candidates.filter(p => !cartIds.has(String(p._id)));
+    if (filtered.length === 0) return res.json({ suggestions: [] });
+
+    // Build vocabulary from the full pool (cart + candidates) for stable indexing
+    const vocab = buildVocabulary([...cart, ...filtered]);
+
+    // Compute centroid of cart vectors
+    const cartVectors = cart.map(p => productToVector(p, vocab));
+    const dim = cartVectors[0].length;
+    const centroid = new Array(dim).fill(0);
+    for (const v of cartVectors) v.forEach((val, i) => { centroid[i] += val; });
+    centroid.forEach((_, i) => { centroid[i] /= cartVectors.length; });
+
+    // Score candidates by cosine similarity to the cart centroid
+    const scored = filtered.map(product => {
+      const vec = productToVector(product, vocab);
+      return { product, vec, sim: cosineSimilarity(vec, centroid) };
+    });
+    scored.sort((a, b) => b.sim - a.sim);
+
+    // Select top-20 with MMR diversity (lambda=0.7: 70% relevance, 30% diversity)
+    const suggestions = selectWithDiversity(scored, 20, 0.7).map(s => s.product);
+    res.json({ suggestions });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Global error handler – last-resort safety net for any unhandled throw
+// eslint-disable-next-line no-unused-vars
+app.use((err, _req, res, _next) => {
+  console.error("Unhandled error:", err);
+  res.status(500).json({ error: err.message || "Internal server error" });
 });
 
 // ---------------------------------------------------------------------------
