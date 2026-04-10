@@ -101,8 +101,18 @@ RULES
 3. The value for each field must be a LIST of matching strings chosen
    EXCLUSIVELY from the allowed values listed in the schema above.
    Never invent values.
-4. Infer implicit signals from context, lifestyle, and personas:
-   - "low budget" → price_tier: ["cheap","medium"]
+4. ALWAYS include attributes.price_tier when there is ANY signal about budget or quality
+   level — even an implicit one. This field is compulsory whenever inferable:
+   - "luxurious" / "luxury" / "opulent" / "high-end" / "premium" / "lavish"
+       → price_tier: ["luxury", "premium"]
+   - "renovate" / "invest" / "quality" / "elegant" / "sophisticated"
+       → price_tier: ["premium", "luxury"]
+   - "affordable" / "budget" / "cheap" / "inexpensive" / "low budget"
+       → price_tier: ["cheap", "medium"]
+   - "mid-range" / "decent" / "reasonable"
+       → price_tier: ["medium"]
+   - No budget signal at all → omit price_tier (do not guess)
+5. Infer other implicit signals from context, lifestyle, and personas:
    - "party" / "celebration" → ["Balloon","Balloons","Decoration","Sign","Tree"]
    - "cosy" → mood_feel: ["Cosy & Inviting"]
    - "college friend" / "student" → dorm/apartment life → ["Shelf","Shelves","Shelving",
@@ -110,13 +120,13 @@ RULES
    - "housewarming" / "new home" → broad home setup across all rooms and storage
    - "minimalist" → aesthetic_style: ["Minimalist"], mood_feel: ["Sleek & Modern"]
    - "natural" / "wood" / "organic" → materials: ["wood"], mood_feel: ["Natural & Organic"]
-5. For GIFT scenarios, reason about the RECIPIENT's lifestyle:
+6. For GIFT scenarios, reason about the RECIPIENT's lifestyle:
    - What kind of space do they live in? (student flat, family home, first apartment?)
    - What practical storage or organisation items would they need?
    - What decorative items would suit their stage of life?
    - Include ALL source_primary_object values that fit any of those product types.
-6. If a field is genuinely not applicable, omit it entirely.
-7. Prefer BROAD coverage over strict narrowing. Returning 8 relevant objects
+7. If a field is genuinely not applicable, omit it entirely.
+8. Prefer BROAD coverage over strict narrowing. Returning 8 relevant objects
    is far better than returning 2 obvious ones. When in doubt, include it.
 
 Output format example — "gift for a college friend" should produce something like:

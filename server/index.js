@@ -79,59 +79,96 @@ function extractTagsFromPython(prompt, preferences) {
 }
 
 // ---------------------------------------------------------------------------
+// Shared helper: build query from tags and return scored products
+// ---------------------------------------------------------------------------
+// Higher weight = this field matters more when ranking products.
+// price_tier is the most important signal; colour is the least.
+const FIELD_WEIGHTS = {
+  "category_id":3,
+  "attributes.price_tier":      2,
+  "attributes.materials":       1.7,
+  "source.source_primary_object": 1.7,
+  "attributes.color_palette":   1.5,
+  "attributes.dominant_colors": 1.5,
+  "attributes.mood_feel":       1.3,
+  "attributes.aesthetic_style": 1.3,  
+};
+
+async function fetchScoredProducts(tags) {
+  const orConditions = Object.entries(tags).map(([field, values]) => ({
+    [field]: { $in: values },
+  }));
+  const query = { $or: orConditions };
+
+  const raw = await db.collection(COLLECTION).find(query).toArray();
+
+  // Deduplicate: prefer the first occurrence of each unique product.
+  // Uses name + image_url as the content key to catch duplicate DB entries
+  // that have different _id values but are the same product.
+  const seen = new Set();
+  const candidates = raw.filter((p) => {
+    const key =
+      (p.name || p.title || p.source?.source_primary_object || "") +
+      "|" +
+      (p.media?.image_url || p.image || p.image_url || String(p._id));
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  const scored = candidates.map((product) => {
+    const score = orConditions.reduce((acc, condition) => {
+      const [field, { $in: values }] = Object.entries(condition)[0];
+      const productValue = field.split(".").reduce((o, k) => o?.[k], product);
+      const matches = Array.isArray(productValue)
+        ? productValue.some((v) => values.includes(v))
+        : values.includes(productValue);
+      return acc + (matches ? (FIELD_WEIGHTS[field] ?? 1) : 0);
+    }, 0);
+    return { product, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  return { products: scored.slice(0, 20).map((s) => s.product), query };
+}
+
+// ---------------------------------------------------------------------------
 // POST /api/search
 // Body: { "prompt": "string" }
 // Response: { tags, query, products }
 // ---------------------------------------------------------------------------
 app.post("/api/search", async (req, res) => {
   const { prompt } = req.body;
-
   if (!prompt || !prompt.trim()) {
     return res.status(400).json({ error: "prompt is required" });
   }
-
   try {
-    // 1. Fetch saved user preferences (may be null if collection is empty)
     const preferences = await fetchUserPreferences();
-
-    // 2. Convert prompt → tags via Python / Groq (preferences enrich the LLM context)
     const tags = await extractTagsFromPython(prompt.trim(), preferences);
-
     if (Object.keys(tags).length === 0) {
       return res.json({ tags, query: {}, products: [] });
     }
+    const { products, query } = await fetchScoredProducts(tags);
+    res.json({ tags, query, products });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: err.message });
+  }
+});
 
-    // 2. Build an $or query so a product matches if it satisfies ANY tag condition.
-    //    This avoids AND-narrowing when sparse fields like source.source_primary_object
-    //    are combined with category/attribute fields.
-    const orConditions = Object.entries(tags).map(([field, values]) => ({
-      [field]: { $in: values },
-    }));
-    const query = { $or: orConditions };
-
-    // 3. Fetch all matching products, then rank by how many tag conditions each
-    //    product satisfies so the best matches come first.
-    const candidates = await db
-      .collection(COLLECTION)
-      .find(query)
-      .toArray();
-
-    // Score: count how many of the OR conditions each product satisfies
-    const scored = candidates.map((product) => {
-      const score = orConditions.reduce((acc, condition) => {
-        const [field, { $in: values }] = Object.entries(condition)[0];
-        const productValue = field.split(".").reduce((o, k) => o?.[k], product);
-        const matches = Array.isArray(productValue)
-          ? productValue.some((v) => values.includes(v))
-          : values.includes(productValue);
-        return acc + (matches ? 1 : 0);
-      }, 0);
-      return { product, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    const products = scored.slice(0, 20).map((s) => s.product);
-
+// ---------------------------------------------------------------------------
+// POST /api/search/refine
+// Body: { "tags": { field: [values] } }
+// Skips the LLM – runs the tag→product query directly with caller-supplied tags.
+// Response: { tags, query, products }
+// ---------------------------------------------------------------------------
+app.post("/api/search/refine", async (req, res) => {
+  const { tags } = req.body;
+  if (!tags || Object.keys(tags).length === 0) {
+    return res.status(400).json({ error: "tags are required" });
+  }
+  try {
+    const { products, query } = await fetchScoredProducts(tags);
     res.json({ tags, query, products });
   } catch (err) {
     console.error(err);
