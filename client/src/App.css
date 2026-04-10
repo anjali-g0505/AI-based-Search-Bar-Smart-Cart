@@ -1,0 +1,193 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #f5f4f0;
+  color: #2d2d2d;
+  min-height: 100vh;
+}
+
+.app {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+}
+
+header {
+  text-align: center;
+  margin-bottom: 2rem;
+}
+
+header h1 {
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: #3d2b1f;
+  letter-spacing: -0.5px;
+}
+
+header p {
+  margin-top: 0.4rem;
+  color: #6b5c52;
+  font-size: 1rem;
+}
+
+/* Search bar */
+.search-form {
+  display: flex;
+  gap: 0.6rem;
+  max-width: 700px;
+  margin: 0 auto 1.5rem;
+}
+
+.search-input {
+  flex: 1;
+  padding: 0.75rem 1.1rem;
+  border: 2px solid #d6ccc5;
+  border-radius: 10px;
+  font-size: 1rem;
+  background: #fff;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.search-input:focus { border-color: #8b5e3c; }
+
+.search-btn {
+  padding: 0.75rem 1.6rem;
+  background: #8b5e3c;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+  white-space: nowrap;
+}
+
+.search-btn:hover:not(:disabled) { background: #6e4a2d; }
+.search-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Error */
+.error {
+  text-align: center;
+  color: #c0392b;
+  margin-bottom: 1rem;
+}
+
+/* Tags */
+.tags-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  justify-content: center;
+}
+
+.tag-group { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+
+.tag-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #6b5c52;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.tag-chip {
+  background: #e8ddd5;
+  color: #5a3e2b;
+  border-radius: 20px;
+  padding: 0.2rem 0.7rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+/* Result count */
+.result-count {
+  text-align: center;
+  color: #6b5c52;
+  font-size: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+
+.no-results {
+  text-align: center;
+  color: #9e8e84;
+  font-size: 1rem;
+  margin-top: 2rem;
+}
+
+/* Product grid */
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1.2rem;
+}
+
+.product-card {
+  background: #fff;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+  transition: transform 0.15s, box-shadow 0.15s;
+  display: flex;
+  flex-direction: column;
+}
+
+.product-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+}
+
+.product-img {
+  width: 100%;
+  height: 180px;
+  object-fit: cover;
+}
+
+.product-img.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3rem;
+  font-weight: 700;
+  color: #c4a98a;
+  background: #f0e8e0;
+  height: 180px;
+}
+
+.product-info {
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  flex: 1;
+}
+
+.product-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #2d2d2d;
+  line-height: 1.3;
+}
+
+.product-category {
+  font-size: 0.78rem;
+  color: #8b5e3c;
+  text-transform: capitalize;
+  font-weight: 500;
+}
+
+.product-price {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #3d2b1f;
+  margin-top: auto;
+}
+
+.product-style,
+.product-mood {
+  font-size: 0.75rem;
+  color: #9e8e84;
+}
