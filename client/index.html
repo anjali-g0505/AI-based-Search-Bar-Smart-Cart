@@ -1,12 +1,35 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Smart Cart</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Olive &amp; Oak</title>
+
+  <!-- Playfair Display for brand heading -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,800;1,400&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      background:
+        radial-gradient(ellipse 80% 60% at 20% 30%, #8c7047 0%, transparent 60%),
+        radial-gradient(ellipse 60% 70% at 75% 60%, #bf9e66 0%, transparent 55%),
+        radial-gradient(ellipse 50% 50% at 50% 10%, #e0c794 0%, transparent 50%),
+        radial-gradient(ellipse 70% 40% at 85% 15%, #f5e6c7 0%, transparent 45%),
+        radial-gradient(ellipse 90% 80% at 10% 85%, #3a2e1c 0%, transparent 60%),
+        #0e0b08;
+      background-attachment: fixed;
+    }
+    #root {
+      position: relative;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
 </html>

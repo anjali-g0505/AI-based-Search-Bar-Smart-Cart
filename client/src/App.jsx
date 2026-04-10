@@ -17,7 +17,7 @@ export default function App() {
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [suggestError, setSuggestError] = useState("");
   const [dismissedSuggestions, setDismissedSuggestions] = useState(new Set());
-  const [activeView, setActiveView] = useState("search"); // "search" | "suggestions"
+  const [activeView, setActiveView] = useState("search");
 
   function addToCart(product) {
     if (!cart.find((p) => p._id === product._id)) {
@@ -37,7 +37,6 @@ export default function App() {
   async function handleSearch(e) {
     e.preventDefault();
     if (!prompt.trim()) return;
-
     setLoading(true);
     setError("");
     setResults(null);
@@ -45,14 +44,12 @@ export default function App() {
     setDismissedProducts([]);
     setSuggestions([]);
     setActiveView("search");
-
     try {
       const res = await fetch("/api/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
       });
-
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Server error");
       setResults(data);
@@ -90,17 +87,14 @@ export default function App() {
   async function handleRefine() {
     const refinedTags = applyNegativeTags(results.tags, negativeTags);
     if (Object.keys(refinedTags).length === 0) return;
-
     setLoading(true);
     setError("");
-
     try {
       const res = await fetch("/api/search/refine", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tags: refinedTags, excludeTags: negativeTags }),
       });
-
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Server error");
       setResults(data);
@@ -116,7 +110,6 @@ export default function App() {
   const negativeTags = results ? computeNegativeTags(dismissedProducts, results.tags) : {};
   const hasNegativeTags = Object.keys(negativeTags).length > 0;
   const negativeTagPreview = Object.values(negativeTags).flat().join(", ");
-
   const visibleProducts = results?.products.filter((p) => !dismissed.has(p._id)) || [];
 
   return (
@@ -153,116 +146,129 @@ export default function App() {
         )}
       </div>
 
-      <header>
-        <div className="header-row">
-          <div>
-            <h1>Smart Cart</h1>
-            <p>Describe what you're looking for and we'll find it</p>
-          </div>
-          <button className="cart-btn" onClick={() => setCartOpen(true)} title="View cart">
-            <img src={CART_ICON} alt="Cart" className="cart-icon" />
-            {cart.length > 0 && <span className="cart-badge">{cart.length}</span>}
-          </button>
-        </div>
-      </header>
+      {/* Floating cart button — bottom right */}
+      <button className="cart-fab" onClick={() => setCartOpen(true)} title="View cart">
+        <img src={CART_ICON} alt="Cart" className="cart-fab-icon" />
+        {cart.length > 0 && <span className="cart-fab-badge">{cart.length}</span>}
+      </button>
 
-      <form onSubmit={handleSearch} className="search-form">
-        <input
-          type="text"
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="e.g. cosy living room decor on a budget..."
-          className="search-input"
-          disabled={loading}
-        />
-        <button type="submit" className="search-btn" disabled={loading || !prompt.trim()}>
-          {loading ? "Searching…" : "Search"}
-        </button>
-      </form>
-
-      <div className="suggest-btn-wrap">
-        <button
-          className="suggest-btn"
-          onClick={handleSuggest}
-          disabled={suggestLoading || cart.length === 0}
-          title={cart.length === 0 ? "Add items to your cart first" : "Find products similar to your cart"}
-        >
-          <img src={AI_ICON} alt="" className="suggest-icon" />
-          {suggestLoading ? "Finding suggestions…" : "Suggest more"}
-        </button>
-      </div>
-
-      {activeView === "search" && hasNegativeTags && (
-        <div className="refine-bar">
-          <span className="refine-hint">
-            Removing from results: <strong>{negativeTagPreview}</strong>
-          </span>
-          <button className="refresh-btn" onClick={handleRefine} disabled={loading}>
-            ↻ Refresh Results
-          </button>
-        </div>
-      )}
-
-      {error && <p className="error">{error}</p>}
-
-      {activeView === "search" && results && (
-        <>
-          <div className="tags-bar">
-            {Object.entries(results.tags).map(([field, values]) => (
-              <span key={field} className="tag-group">
-                <span className="tag-label">{field.split(".").pop()}:</span>
-                {values.map((v) => (
-                  <span key={v} className="tag-chip">{v}</span>
-                ))}
-              </span>
-            ))}
+      {/* ── Hero search card ── */}
+      <div className="hero">
+        <div className="search-card">
+          <div className="brand">
+            <h1 className="brand-name">Olive &amp; Oak</h1>
+            <p className="brand-tagline">Discover pieces that tell your story</p>
           </div>
 
-          <p className="result-count">
-            {visibleProducts.length} product{visibleProducts.length !== 1 ? "s" : ""} found
-          </p>
+          <form onSubmit={handleSearch} className="search-form">
+            <input
+              type="text"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Describe what you're looking for… (e.g. Cosy living room on a budget)"
+              className="search-input"
+              disabled={loading}
+            />
 
-          {visibleProducts.length === 0 ? (
-            <p className="no-results">No products matched. Try a different description.</p>
-          ) : (
-            <div className="product-grid">
-              {visibleProducts.map((product) => (
-                <ProductCard
-                  key={product._id}
-                  product={product}
-                  inCart={!!cart.find((p) => p._id === product._id)}
-                  onAddToCart={() => addToCart(product)}
-                  onDismiss={() => dismissCard(product)}
-                />
-              ))}
+            <div className="card-btns">
+              <button
+                type="button"
+                className="suggest-btn"
+                onClick={handleSuggest}
+                disabled={suggestLoading || cart.length === 0}
+                title={cart.length === 0 ? "Add items to your cart first" : "Find products similar to your cart"}
+              >
+                <img src={AI_ICON} alt="" className="suggest-icon" />
+                {suggestLoading ? "Finding…" : "Suggest More"}
+              </button>
+
+              <button
+                type="submit"
+                className="search-btn"
+                disabled={loading || !prompt.trim()}
+              >
+                {loading ? "Searching…" : "Refresh"}
+              </button>
+            </div>
+          </form>
+
+          {/* Refine hint — shown inline when dismissed products have patterns */}
+          {activeView === "search" && hasNegativeTags && (
+            <div className="refine-hint-bar">
+              <span>Filtering out: <strong>{negativeTagPreview}</strong></span>
+              <button className="refine-link" onClick={handleRefine} disabled={loading}>
+                ↻ Refine
+              </button>
             </div>
           )}
-        </>
-      )}
 
-      {activeView === "suggestions" && (
-        <>
-          {suggestError && <p className="error">{suggestError}</p>}
-          {suggestions.length > 0 && (
+          {(error || suggestError) && (
+            <p className="card-error">{error || suggestError}</p>
+          )}
+        </div>
+      </div>
+
+      {/* ── Results ── */}
+      {(results || suggestions.length > 0) && (
+        <div className="results-area">
+          {activeView === "search" && results && (
             <>
-              <h2 className="suggest-heading">Suggested for You</h2>
-              <p className="suggest-subtext">Based on items in your cart — same category, similar style</p>
-              <div className="product-grid">
-                {suggestions
-                  .filter((p) => !dismissedSuggestions.has(p._id))
-                  .map((product) => (
+              <div className="tags-bar">
+                {Object.entries(results.tags).map(([field, values]) => (
+                  <span key={field} className="tag-group">
+                    <span className="tag-label">{field.split(".").pop()}:</span>
+                    {values.map((v) => (
+                      <span key={v} className="tag-chip">{v}</span>
+                    ))}
+                  </span>
+                ))}
+              </div>
+
+              <p className="result-count">
+                {visibleProducts.length} product{visibleProducts.length !== 1 ? "s" : ""} found
+              </p>
+
+              {visibleProducts.length === 0 ? (
+                <p className="no-results">No products matched. Try a different description.</p>
+              ) : (
+                <div className="product-grid">
+                  {visibleProducts.map((product) => (
                     <ProductCard
                       key={product._id}
                       product={product}
                       inCart={!!cart.find((p) => p._id === product._id)}
                       onAddToCart={() => addToCart(product)}
-                      onDismiss={() => setDismissedSuggestions((prev) => new Set([...prev, product._id]))}
+                      onDismiss={() => dismissCard(product)}
                     />
                   ))}
-              </div>
+                </div>
+              )}
             </>
           )}
-        </>
+
+          {activeView === "suggestions" && (
+            <>
+              {suggestions.length > 0 && (
+                <>
+                  <p className="result-count suggest-label">Suggested for You — same category, similar style</p>
+                  <div className="product-grid">
+                    {suggestions
+                      .filter((p) => !dismissedSuggestions.has(p._id))
+                      .map((product) => (
+                        <ProductCard
+                          key={product._id}
+                          product={product}
+                          inCart={!!cart.find((p) => p._id === product._id)}
+                          onAddToCart={() => addToCart(product)}
+                          onDismiss={() => setDismissedSuggestions((prev) => new Set([...prev, product._id]))}
+                        />
+                      ))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
       )}
     </div>
   );
@@ -313,17 +319,13 @@ function ProductCard({ product, inCart, onAddToCart, onDismiss }) {
         ) : (
           <div className="product-img placeholder">{name[0]}</div>
         )}
-
-        {/* Dismiss button */}
         <button className="dismiss-btn" onClick={onDismiss} title="Remove">✕</button>
-
-        {/* Add to cart button */}
         <button
           className={`add-cart-btn ${inCart ? "in-cart" : ""}`}
           onClick={onAddToCart}
           title={inCart ? "Already in cart" : "Add to cart"}
         >
-          <img src={CART_ICON} alt="Add to cart" />
+          <img src="https://cdn-icons-png.flaticon.com/512/8865/8865579.png" alt="Add to cart" />
         </button>
       </div>
 
